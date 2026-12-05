@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Run Bean There Cafe",
+            "request": "launch",
+            "mainClass": "cafe.MainFrame",
+            "projectName": "BeanThereCafeCoffeeShopOrderingSystem",
+            "console": "integratedTerminal"
+        }
+    ]
+}

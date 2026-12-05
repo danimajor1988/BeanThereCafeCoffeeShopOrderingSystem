@@ -1,9 +1,11 @@
 package cafe;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.EventQueue;
 import java.awt.Font;
+import java.awt.FontFormatException;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
@@ -11,8 +13,13 @@ import java.awt.Insets;
 import java.awt.Image;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 import javax.swing.BorderFactory;
@@ -35,15 +42,19 @@ import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
+import javax.swing.UIDefaults;
+import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.MatteBorder;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
+import javax.swing.plaf.ColorUIResource;
+import javax.swing.plaf.FontUIResource;
 
 /**
  * Main application window for the Bean There Cafe ordering system.
  * The frame layout (drink selection/customization forms, pastry selection,
- * tip options, and itemized receipt panel) was designed with the Eclipse
+ * tip options, and itemized receipt panel) was designed by hand and then integrated into the Eclipse
  * WindowBuilder designer. Event handling and integration with the order
  * backend ({@link Order}, {@link Drink}, {@link Pastry}) are implemented
  * in the handler methods below the constructor.
@@ -52,6 +63,13 @@ import javax.swing.event.ChangeListener;
  * @author Danielle Major - event handlers and backend integration
  */
 public class MainFrame extends JFrame {
+
+    private static final Color CREAM = new Color(0xF7EDDD);
+    private static final Color IVORY = new Color(0xFFF9F0);
+    private static final Color OLIVE = new Color(0x546A2D);
+    private static final Color COFFEE = new Color(0x654632);
+    private static final Color SAGE = new Color(0xE8EDD9);
+    private static final Color TAN = new Color(0xD4C1AA);
 
     /** The order currently being built; replaced with a fresh Order on clear/checkout. */
     private Order currentOrder;
@@ -84,7 +102,7 @@ public class MainFrame extends JFrame {
     private ButtonGroup temperatureGroup;
     /** Whipped cream topping (+$0.50). */
     private JCheckBox chkWhippedCream;
-    /** Sprinkles topping (free; disabled for tea drinks). */
+    /** Sprinkles topping (free for all drinks). */
     private JCheckBox chkSprinkles;
     /** Live per-drink price readout, updated as options change. */
     private JLabel lblLiveDrinkPrice;
@@ -134,6 +152,7 @@ public class MainFrame extends JFrame {
      * (Danielle Major).
      */
     public MainFrame() {
+        configureTheme();
         currentOrder = new Order();
         receiptItemMetadata = new ArrayList<Map<String, Object>>();
         setTitle("Bean There Cafe - Coffee, Tea & Pastry Ordering System");
@@ -142,17 +161,40 @@ public class MainFrame extends JFrame {
         setBounds(100, 100, 1280, 900);
         setLocationRelativeTo(null);
         contentPane = new JPanel();
+        contentPane.setBackground(CREAM);
         contentPane.setBorder(new EmptyBorder(14, 18, 14, 18));
         contentPane.setLayout(new BorderLayout(12, 12));
         setContentPane(contentPane);
 
-        // Centered cafe heading across the top of the window.
-        JLabel lblHeading = new JLabel(
-                "<html><div style='text-align:center'><h1>BEAN THERE CAFE</h1>"
-                + "Coffee, Tea &amp; Pastry Ordering System</div></html>",
-                SwingConstants.CENTER);
-        lblHeading.setBorder(new EmptyBorder(0, 0, 12, 0));
-        contentPane.add(lblHeading, BorderLayout.NORTH);
+        // Banner replaces the text heading and scales down with the window.
+        URL bannerUrl = getClass().getResource("/images/banner.png");
+        if (bannerUrl == null) {
+            throw new IllegalStateException("Missing banner image resource: /images/banner.png");
+        }
+        final ImageIcon bannerIcon = new ImageIcon(bannerUrl);
+        final JPanel pnlBanner = new JPanel(new BorderLayout());
+        pnlBanner.setBackground(CREAM);
+        pnlBanner.setPreferredSize(new Dimension(1244, 168));
+        pnlBanner.setBorder(new EmptyBorder(0, 0, 12, 0));
+        final JLabel lblBanner = new JLabel();
+        lblBanner.setHorizontalAlignment(SwingConstants.CENTER);
+        pnlBanner.add(lblBanner, BorderLayout.CENTER);
+        pnlBanner.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                Insets insets = pnlBanner.getInsets();
+                int availableHeight = pnlBanner.getHeight() - insets.top - insets.bottom;
+                int width = Math.min(pnlBanner.getWidth(), bannerIcon.getIconWidth());
+                width = Math.min(width, availableHeight * bannerIcon.getIconWidth() / bannerIcon.getIconHeight());
+                if (width > 0) {
+                    int height = bannerIcon.getIconHeight() * width / bannerIcon.getIconWidth();
+                    Image scaledBanner = bannerIcon.getImage()
+                            .getScaledInstance(width, height, Image.SCALE_SMOOTH);
+                    lblBanner.setIcon(new ImageIcon(scaledBanner));
+                }
+            }
+        });
+        contentPane.add(pnlBanner, BorderLayout.NORTH);
 
         // Left column: stacked titled sections (drink, customization, pastry, tip, actions).
         JPanel pnlLeftColumn = new JPanel();
@@ -453,7 +495,7 @@ public class MainFrame extends JFrame {
         gbc_lblToppingsSpacer.insets = new Insets(5, 4, 5, 12);
         pnlCustomizeForm.add(lblToppingsSpacer, gbc_lblToppingsSpacer);
 
-        chkSprinkles = new JCheckBox("Sprinkles (free with coffee/matcha)");
+        chkSprinkles = new JCheckBox("Sprinkles");
         chkSprinkles.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 calculateDrinkPrice();
@@ -509,6 +551,7 @@ public class MainFrame extends JFrame {
         pnlCustomizeForm.add(lblLiveDrinkPrice, gbc_lblLiveDrinkPrice);
 
         JButton btnAddDrink = new JButton("Add drink to order");
+        stylePrimaryButton(btnAddDrink);
         btnAddDrink.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 addDrinkToOrder();
@@ -601,6 +644,7 @@ public class MainFrame extends JFrame {
         pnlPastryForm.add(lblPastryTotal, gbc_lblPastryTotal);
 
         JButton btnAddPastry = new JButton("Add pastry to order");
+        stylePrimaryButton(btnAddPastry);
         btnAddPastry.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 addPastryToOrder();
@@ -708,6 +752,7 @@ public class MainFrame extends JFrame {
         pnlActions.setLayout(new GridLayout(2, 1, 8, 8));
 
         JButton btnCheckout = new JButton("Checkout");
+        stylePrimaryButton(btnCheckout);
         btnCheckout.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 checkout();
@@ -716,6 +761,8 @@ public class MainFrame extends JFrame {
         pnlActions.add(btnCheckout);
 
         JButton btnClear = new JButton("Clear order");
+        btnClear.setBackground(SAGE);
+        btnClear.setForeground(COFFEE);
         btnClear.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 clearOrder();
@@ -757,6 +804,8 @@ public class MainFrame extends JFrame {
         pnlReceiptBody.add(scrollReceiptItems, BorderLayout.CENTER);
 
         JPanel pnlTotals = new JPanel();
+        pnlTotals.setBackground(SAGE);
+        pnlTotals.setBorder(new EmptyBorder(4, 8, 4, 8));
         pnlTotals.setLayout(new GridBagLayout());
         pnlReceiptBody.add(pnlTotals, BorderLayout.SOUTH);
 
@@ -795,6 +844,7 @@ public class MainFrame extends JFrame {
         pnlTotals.add(lblTip, gbc_lblTip);
 
         JLabel lblTotalCaption = new JLabel("TOTAL");
+        lblTotalCaption.setFont(lblTotalCaption.getFont().deriveFont(Font.BOLD));
         GridBagConstraints gbc_lblTotalCaption = new GridBagConstraints();
         gbc_lblTotalCaption.gridx = 0;
         gbc_lblTotalCaption.gridy = 2;
@@ -828,6 +878,74 @@ public class MainFrame extends JFrame {
         refreshReceiptPreview();
     }
 
+    private static void configureTheme() {
+        Font font;
+        try (InputStream stream = MainFrame.class.getResourceAsStream("/fonts/OpenSauceSans-Regular.ttf")) {
+            if (stream == null) {
+                throw new IllegalStateException("Missing font resource: /fonts/OpenSauceSans-Regular.ttf");
+            }
+            font = Font.createFont(Font.TRUETYPE_FONT, stream);
+        } catch (IOException | FontFormatException e) {
+            throw new IllegalStateException("Unable to load Open Sauce Sans font", e);
+        }
+
+        UIDefaults defaults = UIManager.getLookAndFeelDefaults();
+        Enumeration<Object> keys = defaults.keys();
+        while (keys.hasMoreElements()) {
+            Object key = keys.nextElement();
+            Object value = defaults.get(key);
+            if (value instanceof FontUIResource) {
+                Font original = (Font) value;
+                UIManager.put(key, new FontUIResource(
+                        font.deriveFont(original.getStyle(), original.getSize2D())));
+            }
+        }
+
+        ColorUIResource ivory = new ColorUIResource(IVORY);
+        ColorUIResource coffee = new ColorUIResource(COFFEE);
+        ColorUIResource sage = new ColorUIResource(SAGE);
+        ColorUIResource tan = new ColorUIResource(TAN);
+        ColorUIResource olive = new ColorUIResource(OLIVE);
+        String[] backgrounds = {"Panel.background", "Viewport.background", "ScrollPane.background",
+                "OptionPane.background", "RadioButton.background", "CheckBox.background",
+                "ComboBox.background", "TextField.background", "TextArea.background",
+                "Spinner.background", "List.background"};
+        String[] foregrounds = {"Label.foreground", "Button.foreground", "RadioButton.foreground",
+                "CheckBox.foreground", "ComboBox.foreground", "TextField.foreground",
+                "TextArea.foreground", "Spinner.foreground", "List.foreground",
+                "OptionPane.messageForeground", "TitledBorder.titleColor"};
+        for (String key : backgrounds) UIManager.put(key, ivory);
+        for (String key : foregrounds) UIManager.put(key, coffee);
+        UIManager.put("Button.background", sage);
+        UIManager.put("ComboBox.selectionBackground", sage);
+        UIManager.put("ComboBox.selectionForeground", coffee);
+        UIManager.put("List.selectionBackground", sage);
+        UIManager.put("List.selectionForeground", coffee);
+        UIManager.put("control", ivory);
+        UIManager.put("controlHighlight", ivory);
+        UIManager.put("controlLtHighlight", ivory);
+        UIManager.put("controlShadow", tan);
+        UIManager.put("controlDkShadow", coffee);
+        UIManager.put("primaryControl", sage);
+        UIManager.put("primaryControlHighlight", ivory);
+        UIManager.put("primaryControlShadow", olive);
+        UIManager.put("textHighlight", sage);
+        UIManager.put("textHighlightText", coffee);
+        UIManager.put("ScrollBar.background", ivory);
+        UIManager.put("ScrollBar.track", ivory);
+        UIManager.put("ScrollBar.thumb", sage);
+        UIManager.put("ScrollBar.thumbHighlight", ivory);
+        UIManager.put("ScrollBar.thumbShadow", tan);
+        UIManager.put("ScrollBar.thumbDarkShadow", coffee);
+        UIManager.put("TitledBorder.border", BorderFactory.createLineBorder(TAN));
+    }
+
+    private static void stylePrimaryButton(JButton button) {
+        button.setBackground(OLIVE);
+        button.setForeground(IVORY);
+        button.setOpaque(true);
+    }
+
     // ======================================================================
     // Event handlers and backend integration - Danielle Major
     // Everything below connects the WindowBuilder UI to the order backend
@@ -837,27 +955,24 @@ public class MainFrame extends JFrame {
 
     /**
      * Repopulates the drink combo box to match the selected category
-     * (coffee drinks vs. teas), disables sprinkles for tea (unchecking
-     * them if needed), and refreshes the live drink price.
+     * (coffee drinks vs. teas) and refreshes the live drink price.
      */
     private void updateDrinksForCategory() {
         String category = (String) cmbCategory.getSelectedItem();
         cmbDrinkName.removeAllItems();
         if ("Coffee".equalsIgnoreCase(category)) {
-            cmbDrinkName.addItem("Latte");
             cmbDrinkName.addItem("Espresso");
-            cmbDrinkName.addItem("Doppio");
-            cmbDrinkName.addItem("Ristretto");
-            cmbDrinkName.addItem("Lungo");
+            cmbDrinkName.addItem("Americano");
+            cmbDrinkName.addItem("Latte");
+            cmbDrinkName.addItem("Cappuccino");
+            cmbDrinkName.addItem("Flat White");
+            cmbDrinkName.addItem("Macchiato");
         } else if ("Tea".equalsIgnoreCase(category)) {
             cmbDrinkName.addItem("Black Tea");
             cmbDrinkName.addItem("Green Tea");
             cmbDrinkName.addItem("Herbal Tea");
             cmbDrinkName.addItem("Matcha");
         }
-        boolean sprinklesAllowed = !"Tea".equalsIgnoreCase(category);
-        chkSprinkles.setEnabled(sprinklesAllowed);
-        if (!sprinklesAllowed) chkSprinkles.setSelected(false);
         calculateDrinkPrice();
     }
 
@@ -931,7 +1046,7 @@ public class MainFrame extends JFrame {
 
         JLabel textLabel = new JLabel("<html><center><b>" + itemName + "</b><br/>Added to order</center></html>");
         textLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        textLabel.setFont(new Font("Arial", Font.BOLD, 14));
+        textLabel.setFont(textLabel.getFont().deriveFont(Font.BOLD, 14f));
         popupPanel.add(textLabel, BorderLayout.SOUTH);
 
         JOptionPane.showMessageDialog(this, popupPanel, "Item Added", JOptionPane.INFORMATION_MESSAGE);
@@ -964,7 +1079,7 @@ public class MainFrame extends JFrame {
         String receipt = currentOrder.generateReceipt() + "\n\nPayment Method: " + paymentMethod;
         JTextArea receiptText = new JTextArea(receipt, 18, 38);
         receiptText.setEditable(false);
-        receiptText.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        receiptText.setFont(receiptText.getFont().deriveFont(12f));
         JOptionPane.showMessageDialog(this, new JScrollPane(receiptText),
                 "Order Complete", JOptionPane.INFORMATION_MESSAGE);
 
@@ -1099,7 +1214,7 @@ public class MainFrame extends JFrame {
         }
 
         JPanel row = new JPanel(new BorderLayout(10, 4));
-        row.setBorder(new MatteBorder(0, 0, 1, 0, java.awt.Color.LIGHT_GRAY));
+        row.setBorder(new MatteBorder(0, 0, 1, 0, TAN));
         row.setAlignmentX(LEFT_ALIGNMENT);
 
         JLabel image = new JLabel();
@@ -1114,7 +1229,7 @@ public class MainFrame extends JFrame {
         JButton removeBtn = new JButton("\u2715");
         removeBtn.setPreferredSize(new Dimension(30, 30));
         removeBtn.setFont(removeBtn.getFont().deriveFont(Font.BOLD, 18f));
-        removeBtn.setForeground(java.awt.Color.RED);
+        removeBtn.setForeground(COFFEE);
         removeBtn.setFocusPainted(false);
         removeBtn.setBorderPainted(false);
         removeBtn.setContentAreaFilled(false);

@@ -21,7 +21,7 @@ public class Drink {
     /** Serving temperature: "Hot" (base), "Iced" (+$0.50), or "Frozen" (+$1.00). */
     private String temperature;
 
-    /** Milk choice: "None", "Whole", "Oat" (+$0.75), "Almond", or "Soy". */
+    /** Milk choice: "None" or "Whole" (no upcharge), "Oat", "Almond", or "Soy" (+$0.75). */
     private String milk;
 
     /** Number of extra espresso shots (+$1.00 each). */
@@ -36,7 +36,7 @@ public class Drink {
     /** Whether whipped cream was added (+$0.50). */
     private boolean whippedCream;
 
-    /** Whether sprinkles were added (free, but only allowed on coffee/matcha). */
+    /** Whether sprinkles were added (free for all drinks). */
     private boolean sprinkles;
 
     /** How many of this exact drink the customer ordered. */
@@ -47,8 +47,6 @@ public class Drink {
 
     /**
      * Creates a fully customized drink and immediately calculates its unit price.
-     * Sprinkles are only kept if the drink is coffee or matcha; they are
-     * silently dropped for other teas.
      *
      * @param drinkCategory "Coffee" or "Tea"
      * @param drinkName     specific menu drink name
@@ -59,7 +57,7 @@ public class Drink {
      * @param syrup         syrup flavor, or "None"
      * @param coldFoam      cold foam flavor, or "None"
      * @param whippedCream  true to add whipped cream
-     * @param sprinkles     true to add sprinkles (coffee/matcha only)
+     * @param sprinkles     true to add free sprinkles
      * @param quantity      number of drinks ordered (expected to be >= 1)
      */
     public Drink(String drinkCategory, String drinkName, String size, String temperature,
@@ -74,9 +72,7 @@ public class Drink {
         this.syrup = syrup;
         this.coldFoam = coldFoam;
         this.whippedCream = whippedCream;
-        // Sprinkles are only valid on coffee or matcha drinks; ignore them otherwise.
-        boolean isCoffeeOrMatcha = "Coffee".equalsIgnoreCase(drinkCategory) || "Matcha".equalsIgnoreCase(drinkCategory);
-        this.sprinkles = isCoffeeOrMatcha && sprinkles;
+        this.sprinkles = sprinkles;
         this.quantity = quantity;
         // Lock in the unit price as soon as the drink is built.
         this.unitPrice = calculatePrice();
@@ -89,7 +85,7 @@ public class Drink {
      *   <li>Base: $3.00 coffee/matcha, $2.00 tea</li>
      *   <li>Size: Medium +$0.50, Large +$1.00</li>
      *   <li>Temperature: Iced +$0.50, Frozen +$1.00</li>
-     *   <li>Oat milk +$0.75</li>
+     *   <li>Alternative milk (oat, almond, or soy) +$0.75</li>
      *   <li>Extra shots +$1.00 each</li>
      *   <li>Any syrup +$0.70, any cold foam +$1.00</li>
      *   <li>Whipped cream +$0.50; sprinkles free</li>
@@ -119,8 +115,7 @@ public class Drink {
             price += 1.00;
         }
 
-        // Oat milk is the only milk with an upcharge.
-        if ("Oat".equalsIgnoreCase(milk)) {
+        if (hasMilkUpcharge()) {
             price += 0.75;
         }
 
@@ -142,7 +137,7 @@ public class Drink {
             price += 0.50;
         }
 
-        // Sprinkles are FREE ($0.00) with Coffee/Matcha
+        // Sprinkles are free for all drinks.
         this.unitPrice = price;
         return this.unitPrice;
     }
@@ -154,6 +149,12 @@ public class Drink {
      */
     public double getItemTotal() {
         return unitPrice * quantity;
+    }
+
+    private boolean hasMilkUpcharge() {
+        return milk != null
+                && !"None".equalsIgnoreCase(milk)
+                && !"Whole".equalsIgnoreCase(milk);
     }
 
     /**
@@ -204,7 +205,7 @@ public class Drink {
         if ("Iced".equalsIgnoreCase(temperature)) sb.append("\n   Iced: +$0.50");
         if ("Frozen".equalsIgnoreCase(temperature)) sb.append("\n   Frozen: +$1.00");
         sb.append("\n   Milk: ").append(milk);
-        if ("Oat".equalsIgnoreCase(milk)) sb.append("\n   Oat milk: +$0.75");
+        if (hasMilkUpcharge()) sb.append("\n   ").append(milk).append(" milk: +$0.75");
         if (extraShots > 0) {
             sb.append(String.format("\n   %d extra shot(s): +$%.2f", extraShots, extraShots * 1.00));
         }
