@@ -36,6 +36,18 @@ java -cp "out;src" cafe.MainFrame
 The interface uses the bundled Open Sauce Sans font by Alfredo Marco Pradil,
 distributed under the SIL Open Font License. See `src/fonts/OpenSauceSans-OFL.txt`.
 
+## Recent receipts
+
+Checkout saves the completed receipt, including the selected payment method,
+to `receipts/last-five-receipts.txt` in the program's working directory. The
+file keeps the five most recent receipts, newest first, across app restarts.
+Use **View last 5 receipts** to select and preview a receipt, then choose
+**Print** to open the system printer dialog. Checkout does not automatically
+open the printer dialog. If a receipt cannot be saved,
+checkout shows an error and keeps the current order so you can retry.
+If printing fails or is cancelled, the saved receipt remains available to reprint.
+Receipt data is excluded from Git.
+
 ## Pricing
 
 Coffee and matcha start at $3.00; tea starts at $2.00. Medium and large sizes add

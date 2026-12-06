@@ -15,24 +15,29 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.print.PrinterException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListModel;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
@@ -40,6 +45,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
+import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.UIDefaults;
@@ -73,6 +79,14 @@ public class MainFrame extends JFrame {
 
     /** The order currently being built; replaced with a fresh Order on clear/checkout. */
     private Order currentOrder;
+
+    private final ReceiptHistory receiptHistory;
+    private final ReceiptPrinter receiptPrinter;
+
+    @FunctionalInterface
+    interface ReceiptPrinter {
+        boolean print(JTextArea receipt) throws PrinterException;
+    }
 
     /** Root content pane of the frame (managed by WindowBuilder). */
     private JPanel contentPane;
@@ -152,6 +166,16 @@ public class MainFrame extends JFrame {
      * (Danielle Major).
      */
     public MainFrame() {
+        this(new ReceiptHistory(Path.of("receipts", "last-five-receipts.txt")));
+    }
+
+    MainFrame(ReceiptHistory receiptHistory) {
+        this(receiptHistory, JTextArea::print);
+    }
+
+    MainFrame(ReceiptHistory receiptHistory, ReceiptPrinter receiptPrinter) {
+        this.receiptHistory = receiptHistory;
+        this.receiptPrinter = receiptPrinter;
         configureTheme();
         currentOrder = new Order();
         receiptItemMetadata = new ArrayList<Map<String, Object>>();
@@ -745,8 +769,6 @@ public class MainFrame extends JFrame {
         pnlLeftColumn.add(pnlTipSection);
 
         // ----- ACTIONS section: checkout and clear-order buttons -----
-        // Two full-width buttons stacked vertically, matching the wide
-        // "Add drink/pastry" buttons in the forms above.
         JPanel pnlActions = new JPanel();
         pnlActions.setBorder(new EmptyBorder(8, 10, 8, 10));
         pnlActions.setLayout(new GridLayout(2, 1, 8, 8));
@@ -807,7 +829,18 @@ public class MainFrame extends JFrame {
         pnlTotals.setBackground(SAGE);
         pnlTotals.setBorder(new EmptyBorder(4, 8, 4, 8));
         pnlTotals.setLayout(new GridBagLayout());
-        pnlReceiptBody.add(pnlTotals, BorderLayout.SOUTH);
+        JPanel pnlReceiptFooter = new JPanel(new BorderLayout(0, 8));
+        pnlReceiptFooter.add(pnlTotals, BorderLayout.CENTER);
+        pnlReceiptBody.add(pnlReceiptFooter, BorderLayout.SOUTH);
+
+        JButton btnHistory = new JButton("View last 5 receipts");
+        stylePrimaryButton(btnHistory);
+        btnHistory.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                showReceiptHistory();
+            }
+        });
+        pnlReceiptFooter.add(btnHistory, BorderLayout.SOUTH);
 
         JLabel lblSubtotalCaption = new JLabel("Subtotal");
         GridBagConstraints gbc_lblSubtotalCaption = new GridBagConstraints();
@@ -1054,8 +1087,8 @@ public class MainFrame extends JFrame {
 
     /**
      * Runs the checkout flow: applies the selected tip, asks for a payment
-     * method (cancel aborts checkout), shows the final itemized receipt from
-     * {@link Order#generateReceipt()}, then resets the UI for the next order.
+     * method (cancel aborts checkout), saves and displays the receipt, then
+     * resets the UI for the next order.
      */
     public void checkout() {
         applySelectedTip();
@@ -1075,15 +1108,88 @@ public class MainFrame extends JFrame {
 
         String paymentMethod = paymentOptions[paymentChoice];
 
-        // Show receipt with payment info
         String receipt = currentOrder.generateReceipt() + "\n\nPayment Method: " + paymentMethod;
+        try {
+            receiptHistory.saveReceipt(receipt);
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Could not save the receipt. The order has not been cleared.\n" + e.getMessage(),
+                    "Receipt save failed", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        showReceiptPopup(receipt, "Order Complete");
+
+        clearOrder();
+    }
+
+    private void showReceiptHistory() {
+        try {
+            List<String> receipts = receiptHistory.readReceipts();
+            if (receipts.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "No receipts have been saved yet.",
+                        "Recent receipts", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            DefaultListModel<String> labels = new DefaultListModel<>();
+            for (int i = 0; i < receipts.size(); i++) {
+                labels.addElement("Receipt " + (i + 1) + (i == 0 ? " (newest)" : ""));
+            }
+            JList<String> receiptList = new JList<>(labels);
+            receiptList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            JTextArea receiptText = createReceiptText(receipts.get(0));
+            receiptList.addListSelectionListener(event -> {
+                if (!event.getValueIsAdjusting() && receiptList.getSelectedIndex() >= 0) {
+                    receiptText.setText(receipts.get(receiptList.getSelectedIndex()));
+                    receiptText.setCaretPosition(0);
+                }
+            });
+            receiptList.setSelectedIndex(0);
+
+            JScrollPane listScroll = new JScrollPane(receiptList);
+            listScroll.setPreferredSize(new Dimension(150, 200));
+            JPanel panel = new JPanel(new BorderLayout(10, 0));
+            panel.add(listScroll, BorderLayout.WEST);
+            panel.add(new JScrollPane(receiptText), BorderLayout.CENTER);
+
+            String[] options = {"Print", "Close"};
+            int choice;
+            do {
+                choice = JOptionPane.showOptionDialog(this, panel, "Recent receipts (newest first)",
+                        JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+                        null, options, options[1]);
+                if (choice == 0 && receiptList.getSelectedIndex() >= 0) {
+                    printReceipt(receiptText);
+                }
+            } while (choice == 0);
+        } catch (IOException e) {
+            JOptionPane.showMessageDialog(this, "Could not read saved receipts.\n" + e.getMessage(),
+                    "Receipt history unavailable", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void showReceiptPopup(String receipt, String title) {
+        JOptionPane.showMessageDialog(this, new JScrollPane(createReceiptText(receipt)),
+                title, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private JTextArea createReceiptText(String receipt) {
         JTextArea receiptText = new JTextArea(receipt, 18, 38);
         receiptText.setEditable(false);
         receiptText.setFont(receiptText.getFont().deriveFont(12f));
-        JOptionPane.showMessageDialog(this, new JScrollPane(receiptText),
-                "Order Complete", JOptionPane.INFORMATION_MESSAGE);
+        receiptText.setCaretPosition(0);
+        return receiptText;
+    }
 
-        clearOrder();
+    private void printReceipt(JTextArea receiptText) {
+        try {
+            receiptPrinter.print(receiptText);
+        } catch (PrinterException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Could not print the receipt. You can try again from View last 5 receipts.\n"
+                            + e.getMessage(),
+                    "Print failed", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     /**
